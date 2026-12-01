@@ -7,21 +7,37 @@ export type UserProfile = {
   avatar_url: string | null;
 };
 
+export type TaskPriority = "low" | "medium" | "high";
+
 export type UserTask = {
-  id?: string;
+  id: string;
   title: string;
   description?: string | null;
   due_date?: string | null;
-  priority?: string | null;
+  priority?: TaskPriority | null;
   status?: string | null;
   done?: boolean;
   created_at?: string;
 };
 
+export type TaskInput = Pick<UserTask, "title"> & {
+  description?: string | null;
+  due_date?: string | null;
+  priority?: TaskPriority;
+};
+
+export type UserGoal = {
+  id: string;
+  title: string;
+  target: string | null;
+  progress: number;
+  created_at: string;
+};
+
 export async function getCurrentUser() {
   const supabase = createClient();
   const { data, error } = await supabase.auth.getUser();
-  if (error) return null;
+  if (error) throw error;
   return data.user;
 }
 
@@ -36,7 +52,7 @@ export async function getProfile() {
     .eq("id", user.id)
     .maybeSingle();
 
-  if (error) return null;
+  if (error) throw error;
   return data;
 }
 
@@ -64,7 +80,7 @@ export async function saveProfile(fullName: string) {
 
 export async function getTasks() {
   const user = await getCurrentUser();
-  if (!user) return [] as UserTask[];
+  if (!user) throw new Error("Sign in to view your tasks.");
 
   const supabase = createClient();
   const { data, error } = await supabase
@@ -73,7 +89,8 @@ export async function getTasks() {
     .eq("user_id", user.id)
     .order("created_at", { ascending: false });
 
-  if (error || !data) return [] as UserTask[];
+  if (error) throw error;
+  if (!data) return [];
 
   return data.map((task) => ({
     id: task.id,
@@ -87,12 +104,7 @@ export async function getTasks() {
   }));
 }
 
-export async function createTask(task: {
-  title: string;
-  description?: string | null;
-  due_date?: string | null;
-  priority?: string;
-}) {
+export async function createTask(task: TaskInput) {
   const user = await getCurrentUser();
   if (!user) return { error: "Not authenticated" };
 
@@ -113,6 +125,43 @@ export async function createTask(task: {
   return { data, error };
 }
 
+export async function updateTask(taskId: string, task: Partial<TaskInput>) {
+  const user = await getCurrentUser();
+  if (!user) return { error: "Not authenticated" };
+
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("tasks")
+    .update({
+      ...(task.title !== undefined && { title: task.title }),
+      ...(task.description !== undefined && { description: task.description }),
+      ...(task.due_date !== undefined && { due_date: task.due_date }),
+      ...(task.priority !== undefined && { priority: task.priority }),
+    })
+    .eq("id", taskId)
+    .eq("user_id", user.id)
+    .select("id, title, description, due_date, priority, status, created_at")
+    .single();
+
+  return { data, error };
+}
+
+export async function deleteTask(taskId: string) {
+  const user = await getCurrentUser();
+  if (!user) return { error: "Not authenticated" };
+
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("tasks")
+    .delete()
+    .eq("id", taskId)
+    .eq("user_id", user.id)
+    .select("id")
+    .single();
+
+  return { data, error };
+}
+
 export async function toggleTask(taskId: string, currentDone: boolean) {
   const user = await getCurrentUser();
   if (!user) return { error: "Not authenticated" };
@@ -124,6 +173,84 @@ export async function toggleTask(taskId: string, currentDone: boolean) {
     .eq("id", taskId)
     .eq("user_id", user.id)
     .select()
+    .single();
+
+  return { data, error };
+}
+
+export async function createFocusSession(minutes: number) {
+  const user = await getCurrentUser();
+  if (!user) return { error: "Not authenticated" };
+
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("focus_sessions")
+    .insert({ user_id: user.id, minutes, completed: true })
+    .select("id, minutes, completed, created_at")
+    .single();
+
+  return { data, error };
+}
+
+export async function getGoals() {
+  const user = await getCurrentUser();
+  if (!user) throw new Error("Sign in to view your goals.");
+
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("goals")
+    .select("id, title, target, progress, created_at")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+  return (data ?? []) as UserGoal[];
+}
+
+export async function createGoal(title: string, target: string) {
+  const user = await getCurrentUser();
+  if (!user) return { error: "Not authenticated" };
+
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("goals")
+    .insert({ user_id: user.id, title, target: target || null, progress: 0 })
+    .select("id, title, target, progress, created_at")
+    .single();
+
+  return { data, error };
+}
+
+export async function updateGoal(
+  goalId: string,
+  values: { title?: string; target?: string | null; progress?: number },
+) {
+  const user = await getCurrentUser();
+  if (!user) return { error: "Not authenticated" };
+
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("goals")
+    .update(values)
+    .eq("id", goalId)
+    .eq("user_id", user.id)
+    .select("id, title, target, progress, created_at")
+    .single();
+
+  return { data, error };
+}
+
+export async function deleteGoal(goalId: string) {
+  const user = await getCurrentUser();
+  if (!user) return { error: "Not authenticated" };
+
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("goals")
+    .delete()
+    .eq("id", goalId)
+    .eq("user_id", user.id)
+    .select("id")
     .single();
 
   return { data, error };

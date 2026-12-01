@@ -13,6 +13,19 @@ function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
+function getSafeReturnPath() {
+  const requestedPath = new URLSearchParams(window.location.search).get("next");
+  if (!requestedPath) return "/home-dashboard";
+
+  try {
+    const destination = new URL(requestedPath, window.location.origin);
+    if (destination.origin !== window.location.origin) return "/home-dashboard";
+    return `${destination.pathname}${destination.search}${destination.hash}`;
+  } catch {
+    return "/home-dashboard";
+  }
+}
+
 function AuthFrame({ children }: { children: React.ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#f5f8fc] px-4 py-10 text-[#10233f]">
@@ -41,7 +54,7 @@ function SocialButtons({ onError }: { onError: (message: string) => void }) {
       const { error } = await createClient().auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${window.location.origin}/auth/callback?next=/home-dashboard`,
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(getSafeReturnPath())}`,
         },
       });
 
@@ -81,11 +94,15 @@ export function CreateAccountScreen() {
         password,
         options: {
           data: { full_name: name },
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=/home-dashboard`,
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(getSafeReturnPath())}`,
         },
       });
       if (error) { setMessage(error.message); return; }
-      router.push(data.session ? "/home-dashboard" : "/email-verification");
+      router.push(
+        data.session
+          ? "/home-dashboard"
+          : `/email-verification?email=${encodeURIComponent(email)}`,
+      );
     } catch (error) {
       setMessage(getErrorMessage(error, "Unable to create your account. Check your connection and try again."));
     } finally {
@@ -95,12 +112,47 @@ export function CreateAccountScreen() {
   return <AuthFrame><div><h1 className="text-2xl font-semibold tracking-tight">Create your account</h1><p className="mt-2 text-sm text-[#60738c]">Start building a clearer, more focused day.</p></div><form onSubmit={submit} className="mt-7 space-y-4"><label className={labelClassName}>Full name<input name="name" required className={`${inputClassName} mt-2`} placeholder="Alex Rivers" autoComplete="name" /></label><label className={labelClassName}>Email address<input name="email" required type="email" className={`${inputClassName} mt-2`} placeholder="alex@example.com" autoComplete="email" /></label><label className={labelClassName}>Password<input name="password" required minLength={8} className={`${inputClassName} mt-2`} type="password" placeholder="At least 8 characters" autoComplete="new-password" /></label><button disabled={isSubmitting} type="submit" className={`${primaryButtonClassName} mt-2 disabled:cursor-not-allowed disabled:opacity-60`}>{isSubmitting ? "Creating account..." : "Create account"}</button></form><SocialButtons onError={setMessage} /><p role="status" className="mt-3 min-h-5 text-center text-xs text-[#c0392b]">{message}</p><p className="mt-4 text-center text-sm text-[#60738c]">Already have an account? <Link href="/Login" className="font-semibold text-[#1664d8] hover:text-[#0d4fac]">Log in</Link></p></AuthFrame>;
 }
 
+export function EmailVerificationScreen() {
+  const [email, setEmail] = useState("");
+
+  useEffect(() => {
+    const address = new URLSearchParams(window.location.search).get("email");
+    const frame = window.requestAnimationFrame(() => setEmail(address ?? ""));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  return (
+    <AuthFrame>
+      <div className="text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eaf2ff] text-2xl text-[#155fcf]" aria-hidden="true">✉</div>
+        <h1 className="mt-5 text-2xl font-semibold tracking-tight">Check your inbox</h1>
+        <p className="mt-3 text-sm leading-6 text-[#60738c]">
+          We sent a confirmation link{email ? <> to <span className="font-semibold text-[#405773]">{email}</span></> : ""}.
+          Open it to verify your email and finish setting up your account.
+        </p>
+        <p className="mt-4 rounded-lg bg-[#f5f8fc] px-4 py-3 text-left text-xs leading-5 text-[#60738c]">
+          After confirming, you’ll return to your private Zenvyx workspace. If you don’t see the email, check your spam folder.
+        </p>
+        <Link href="/Login" className={`${primaryButtonClassName} mt-5 block text-center`}>Back to log in</Link>
+        <p className="mt-4 text-sm text-[#60738c]">Need to try another address? <Link href="/create-account" className="font-semibold text-[#1664d8]">Create an account</Link></p>
+      </div>
+    </AuthFrame>
+  );
+}
+
 export function LoginScreen() {
   const router = useRouter();
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("error") === "auth_callback") {
+    const error = new URLSearchParams(window.location.search).get("error");
+    if (error === "supabase_config") {
+      const timeout = window.setTimeout(() => {
+        setMessage("Authentication is not configured. Add your Supabase project URL and publishable or anon key to the local environment, then restart the app.");
+      }, 0);
+      return () => window.clearTimeout(timeout);
+    }
+    if (error === "auth_callback") {
       const timeout = window.setTimeout(() => {
         setMessage("Social sign-in could not be completed. Check the provider setup and allowed redirect URLs, then try again.");
       }, 0);
@@ -118,7 +170,7 @@ export function LoginScreen() {
     try {
       const { error } = await createClient().auth.signInWithPassword({ email, password });
       if (error) { setMessage(error.message); return; }
-      router.push("/home-dashboard");
+      router.replace(getSafeReturnPath());
     } catch (error) {
       setMessage(getErrorMessage(error, "Unable to log in. Check your connection and try again."));
     } finally {

@@ -1,5 +1,5 @@
 import { openai } from "@ai-sdk/openai";
-import { convertToModelMessages, stepCountIs, streamText, tool } from "ai";
+import { convertToModelMessages, safeValidateUIMessages, stepCountIs, streamText, tool } from "ai";
 import { z } from "zod";
 import { buildAgentSystemPrompt } from "@/src/lib/ai/agent";
 import { createClient } from "@/src/lib/supabase/server";
@@ -12,31 +12,59 @@ const taskInput = z.object({
 });
 
 export async function POST(req: Request) {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const supabase = await createClient();
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const user = authData.user;
 
-  if (!apiKey) {
+  if (authError || !user) {
+    return Response.json({ error: "Sign in to use your private AI workspace." }, { status: 401 });
+  }
+
+  if (!process.env.OPENAI_API_KEY) {
     return Response.json(
       {
-        error:
-          "OPENAI_API_KEY is not configured. Add it to your local .env.local to enable the real AI assistant.",
+        error: "The AI provider is not configured. Add OPENAI_API_KEY on the server to enable assistant responses.",
       },
-      { status: 500 },
+      { status: 503 },
     );
   }
 
-  const payload = await req.json();
-  const {
-    messages,
-    profile,
-    tasks = [],
-    goals = [],
-    focusSessions = [],
-    calendarEvents = [],
-  } = payload;
+  let rawMessages: unknown[] = [];
+  try {
+    const body: unknown = await req.json();
+    if (!body || typeof body !== "object" || !("messages" in body) || !Array.isArray(body.messages)) {
+      return Response.json({ error: "A messages array is required." }, { status: 400 });
+    }
+    rawMessages = body.messages;
+  } catch {
+    return Response.json({ error: "The request body must be valid JSON." }, { status: 400 });
+  }
+  if (rawMessages.length > 100) {
+    return Response.json({ error: "A conversation can contain at most 100 messages per request." }, { status: 400 });
+  }
 
-  const supabase = await createClient();
-  const { data: authData } = await supabase.auth.getUser();
-  const userId = authData.user?.id;
+  const [profileResult, tasksResult, goalsResult, focusResult, calendarResult] = await Promise.all([
+    supabase.from("profiles").select("id, full_name, email").eq("id", user.id).maybeSingle(),
+    supabase.from("tasks").select("title, status, due_date, priority").eq("user_id", user.id).order("created_at", { ascending: false }).limit(10),
+    supabase.from("goals").select("title, progress, target").eq("user_id", user.id).order("created_at", { ascending: false }).limit(10),
+    supabase.from("focus_sessions").select("minutes, completed").eq("user_id", user.id).order("created_at", { ascending: false }).limit(10),
+    supabase.from("calendar_events").select("title, description, start_at, end_at, all_day").eq("user_id", user.id).order("start_at", { ascending: true }).limit(10),
+  ]);
+  const contextError =
+    profileResult.error ??
+    tasksResult.error ??
+    goalsResult.error ??
+    focusResult.error ??
+    calendarResult.error;
+  if (contextError) {
+    return Response.json({ error: "Your private workspace context could not be loaded." }, { status: 500 });
+  }
+
+  const profile = profileResult.data;
+  const tasks = tasksResult.data ?? [];
+  const goals = goalsResult.data ?? [];
+  const focusSessions = focusResult.data ?? [];
+  const calendarEvents = calendarResult.data ?? [];
 
   const tools = {
     listTasks: tool({
@@ -45,12 +73,10 @@ export async function POST(req: Request) {
         status: z.enum(["all", "pending", "done"]).default("all"),
       }),
       execute: async ({ status }) => {
-        if (!userId) return { error: "The user is not signed in." };
-
         let query = supabase
           .from("tasks")
           .select("id, title, description, due_date, priority, status")
-          .eq("user_id", userId)
+          .eq("user_id", user.id)
           .order("created_at", { ascending: false })
           .limit(20);
 
@@ -65,12 +91,10 @@ export async function POST(req: Request) {
       description: "Create a task for the signed-in user after they ask for one.",
       inputSchema: taskInput,
       execute: async ({ title, description, dueDate, priority }) => {
-        if (!userId) return { error: "The user is not signed in." };
-
         const { data, error } = await supabase
           .from("tasks")
           .insert({
-            user_id: userId,
+            user_id: user.id,
             title,
             description: description ?? "",
             due_date: dueDate ?? null,
@@ -140,13 +164,17 @@ export async function POST(req: Request) {
     ? calendarEvents
         .slice(0, 5)
         .map(
-          (event: { title?: string; start?: string | null; end?: string | null }) =>
-            `- ${event.title ?? "Event"} | ${event.start ?? "unknown time"}${event.end ? ` to ${event.end}` : ""}`,
+          (event) =>
+            `- ${event.title ?? "Event"} | ${event.start_at ?? "unknown time"}${event.end_at ? ` to ${event.end_at}` : ""}`,
         )
         .join("\n")
     : "- No calendar events yet";
 
-  const modelMessages = await convertToModelMessages(messages ?? [], { tools });
+  const validation = await safeValidateUIMessages({ messages: rawMessages, tools });
+  if (!validation.success) {
+    return Response.json({ error: "The conversation contains an invalid message." }, { status: 400 });
+  }
+  const modelMessages = await convertToModelMessages(validation.data, { tools });
 
   const result = streamText({
     model: openai("gpt-4o-mini"),

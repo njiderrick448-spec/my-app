@@ -12,6 +12,15 @@
   --focus-ring: #5b9bea;
 }
 
+[data-zenvyx-theme="dark"] {
+  color-scheme: dark;
+  --background: #0c1220;
+  --foreground: #e8edf6;
+  --secondary: #141d2e;
+  --border-interactive: #3a4b64;
+  --border-structural: #263248;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -25,9 +34,107 @@ body {
   font-family: var(--font-geist-sans), sans-serif;
 }
 
+.app-shell {
+  --zenvyx-accent: #155fcf;
+  --zenvyx-accent-tint: #eaf2ff;
+}
+
+.app-shell[data-zenvyx-accent="violet"] {
+  --zenvyx-accent: #7654d9;
+  --zenvyx-accent-tint: #f0ebff;
+}
+
+.app-shell[data-zenvyx-accent="teal"] {
+  --zenvyx-accent: #087f75;
+  --zenvyx-accent-tint: #e5f7f4;
+}
+
+.app-shell .accent-text {
+  color: var(--zenvyx-accent);
+}
+
+.app-shell .accent-tint {
+  background-color: var(--zenvyx-accent-tint);
+}
+
+.app-shell .accent-fill {
+  background-color: var(--zenvyx-accent);
+}
+
 button,
 a,
 input,
 textarea {
   -webkit-tap-highlight-color: transparent;
+}
+
+.motion-lift {
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.motion-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgb(16 35 63 / 9%);
+}
+
+.progress-fill {
+  transform-origin: left;
+  animation: progress-enter 700ms cubic-bezier(0.2, 0.75, 0.3, 1) both;
+}
+
+@keyframes progress-enter {
+  from { transform: scaleX(0.04); }
+  to { transform: scaleX(1); }
+}
+
+[data-zenvyx-theme="dark"].app-shell,
+[data-zenvyx-theme="dark"].app-shell main {
+  background-color: #0c1220;
+  color: #e8edf6;
+}
+
+[data-zenvyx-theme="dark"].app-shell header,
+[data-zenvyx-theme="dark"].app-shell aside,
+[data-zenvyx-theme="dark"].app-shell nav {
+  background-color: rgb(17 26 43 / 94%);
+}
+
+[data-zenvyx-theme="dark"].app-shell [class*="bg-white"] {
+  background-color: #111a2b !important;
+}
+
+[data-zenvyx-theme="dark"].app-shell [class*="bg-[#f5f8fc]"],
+[data-zenvyx-theme="dark"].app-shell [class*="bg-[#f1f5fa]"],
+[data-zenvyx-theme="dark"].app-shell [class*="bg-[#f7faff]"],
+[data-zenvyx-theme="dark"].app-shell [class*="bg-[#f1f7ff]"],
+[data-zenvyx-theme="dark"].app-shell [class*="bg-[#eaf2ff]"] {
+  background-color: #18243a !important;
+}
+
+[data-zenvyx-theme="dark"].app-shell [class*="text-[#10233f]"],
+[data-zenvyx-theme="dark"].app-shell [class*="text-[#243b5a]"],
+[data-zenvyx-theme="dark"].app-shell [class*="text-[#48627e]"] {
+  color: #e5eaf3 !important;
+}
+
+[data-zenvyx-theme="dark"].app-shell [class*="text-[#60738c]"],
+[data-zenvyx-theme="dark"].app-shell [class*="text-[#7b8da5]"] {
+  color: #a7b3c5 !important;
+}
+
+[data-zenvyx-theme="dark"].app-shell [class*="border-[#dbe4ef]"],
+[data-zenvyx-theme="dark"].app-shell [class*="border-[#edf1f6]"],
+[data-zenvyx-theme="dark"].app-shell [class*="border-[#cbd8e7]"] {
+  border-color: #29364b !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

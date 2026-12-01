@@ -1,1 +1,5 @@
-export { default } from "@/src/app/focus-home/page";
+import { FocusWorkspace } from "@/src/components/focus-workspace";
+
+export default function FocusHomePage() {
+  return <FocusWorkspace />;
+}

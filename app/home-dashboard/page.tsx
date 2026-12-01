@@ -1,1 +1,5 @@
-export { default } from "@/src/app/home-dashboard/page";
+import DashboardWorkspace from "@/src/app/dashboard-workspace";
+
+export default function HomeDashboardPage() {
+  return <DashboardWorkspace />;
+}

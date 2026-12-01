@@ -1,1 +1,5 @@
-export { default } from "@/src/app/task-creation/page";
+import { TaskCreationWorkspace } from "@/src/components/task-workspace";
+
+export default function TaskCreationPage() {
+  return <TaskCreationWorkspace />;
+}

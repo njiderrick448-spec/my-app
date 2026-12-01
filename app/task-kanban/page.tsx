@@ -1,1 +1,5 @@
-export { default } from "@/src/app/task-kanban/page";
+import { TasksWorkspace } from "@/src/components/task-workspace";
+
+export default function TaskKanbanPage() {
+  return <TasksWorkspace initialView="board" />;
+}

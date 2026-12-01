@@ -1,18 +1,30 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { getSupabaseConfig } from "@/src/lib/supabase/config";
+import { getSupabaseConfig, hasSupabaseConfig } from "@/src/lib/supabase/config";
 
 const protectedPaths = [
+  "/",
   "/home-dashboard",
   "/profile",
   "/tasks",
+  "/task-creation",
+  "/task-detail",
+  "/task-kanban",
+  "/tasks-calendar",
+  "/tasks-search",
   "/focus-home",
+  "/focus-stats",
+  "/focus-session-setup",
+  "/focus-active-session",
+  "/focus-session-complete",
   "/settings",
   "/ai-chat",
+  "/analytics",
   "/goals-milestones",
   "/habits-tracker",
   "/tasks-inbox",
   "/profile-edit",
+  "/notifications-settings",
 ];
 
 export async function proxy(request: NextRequest) {
@@ -28,7 +40,6 @@ export async function proxy(request: NextRequest) {
     pathname === "/create-account" ||
     pathname === "/forgot-password" ||
     pathname === "/auth/callback" ||
-    pathname === "/" ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
     pathname.startsWith("/static");
@@ -43,6 +54,13 @@ export async function proxy(request: NextRequest) {
 
   if (!protectedPath) {
     return response;
+  }
+
+  if (!hasSupabaseConfig()) {
+    const redirectUrl = new URL("/Login", request.url);
+    redirectUrl.searchParams.set("next", pathname);
+    redirectUrl.searchParams.set("error", "supabase_config");
+    return NextResponse.redirect(redirectUrl);
   }
 
   const { url, key } = getSupabaseConfig();

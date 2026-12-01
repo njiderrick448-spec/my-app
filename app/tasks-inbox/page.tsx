@@ -1,1 +1,5 @@
-export { default } from "@/src/app/tasks-inbox/page";
+import { TasksWorkspace } from "@/src/components/task-workspace";
+
+export default function TasksInboxPage() {
+  return <TasksWorkspace />;
+}
