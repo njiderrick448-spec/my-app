@@ -9,6 +9,10 @@ const inputClassName = "w-full rounded-lg border border-[#dbe4ef] bg-white px-3.
 const primaryButtonClassName = "w-full rounded-lg bg-[#155fcf] py-3 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(21,95,207,0.18)] transition hover:bg-[#0d4fac] focus:outline-none focus:ring-4 focus:ring-[#5b9bea]/30";
 const labelClassName = "block text-xs font-semibold text-[#243b5a]";
 
+function getErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
+
 function AuthFrame({ children }: { children: React.ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#f5f8fc] px-4 py-10 text-[#10233f]">
@@ -45,8 +49,11 @@ function SocialButtons({ onError }: { onError: (message: string) => void }) {
         onError(error.message);
         setLoadingProvider(null);
       }
-    } catch {
-      onError(`Unable to start ${provider === "google" ? "Google" : "Apple"} sign-in. Check your connection and try again.`);
+    } catch (error) {
+      onError(getErrorMessage(
+        error,
+        `Unable to start ${provider === "google" ? "Google" : "Apple"} sign-in. Check your connection and try again.`,
+      ));
       setLoadingProvider(null);
     }
   }
@@ -68,17 +75,22 @@ export function CreateAccountScreen() {
     const password = String(form.get("password") ?? "");
     if (!name || !email || password.length < 8) { setMessage("Enter your name, a valid email, and a password with at least 8 characters."); return; }
     setIsSubmitting(true);
-    const { data, error } = await createClient().auth.signUp({
-      email,
-      password,
-      options: {
-        data: { full_name: name },
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=/home-dashboard`,
-      },
-    });
-    setIsSubmitting(false);
-    if (error) { setMessage(error.message); return; }
-    router.push(data.session ? "/home-dashboard" : "/email-verification");
+    try {
+      const { data, error } = await createClient().auth.signUp({
+        email,
+        password,
+        options: {
+          data: { full_name: name },
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=/home-dashboard`,
+        },
+      });
+      if (error) { setMessage(error.message); return; }
+      router.push(data.session ? "/home-dashboard" : "/email-verification");
+    } catch (error) {
+      setMessage(getErrorMessage(error, "Unable to create your account. Check your connection and try again."));
+    } finally {
+      setIsSubmitting(false);
+    }
   }
   return <AuthFrame><div><h1 className="text-2xl font-semibold tracking-tight">Create your account</h1><p className="mt-2 text-sm text-[#60738c]">Start building a clearer, more focused day.</p></div><form onSubmit={submit} className="mt-7 space-y-4"><label className={labelClassName}>Full name<input name="name" required className={`${inputClassName} mt-2`} placeholder="Alex Rivers" autoComplete="name" /></label><label className={labelClassName}>Email address<input name="email" required type="email" className={`${inputClassName} mt-2`} placeholder="alex@example.com" autoComplete="email" /></label><label className={labelClassName}>Password<input name="password" required minLength={8} className={`${inputClassName} mt-2`} type="password" placeholder="At least 8 characters" autoComplete="new-password" /></label><button disabled={isSubmitting} type="submit" className={`${primaryButtonClassName} mt-2 disabled:cursor-not-allowed disabled:opacity-60`}>{isSubmitting ? "Creating account..." : "Create account"}</button></form><SocialButtons onError={setMessage} /><p role="status" className="mt-3 min-h-5 text-center text-xs text-[#c0392b]">{message}</p><p className="mt-4 text-center text-sm text-[#60738c]">Already have an account? <Link href="/Login" className="font-semibold text-[#1664d8] hover:text-[#0d4fac]">Log in</Link></p></AuthFrame>;
 }
@@ -103,10 +115,15 @@ export function LoginScreen() {
     const password = String(form.get("password") ?? "");
     if (!email || !password) { setMessage("Enter your email and password to continue."); return; }
     setIsSubmitting(true);
-    const { error } = await createClient().auth.signInWithPassword({ email, password });
-    setIsSubmitting(false);
-    if (error) { setMessage(error.message); return; }
-    router.push("/home-dashboard");
+    try {
+      const { error } = await createClient().auth.signInWithPassword({ email, password });
+      if (error) { setMessage(error.message); return; }
+      router.push("/home-dashboard");
+    } catch (error) {
+      setMessage(getErrorMessage(error, "Unable to log in. Check your connection and try again."));
+    } finally {
+      setIsSubmitting(false);
+    }
   }
   return <AuthFrame><div><h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1><p className="mt-2 text-sm text-[#60738c]">Sign in to pick up where you left off.</p></div><form onSubmit={submit} className="mt-7 space-y-4"><label className={labelClassName}>Email address<input name="email" required type="email" className={`${inputClassName} mt-2`} placeholder="you@example.com" autoComplete="email" /></label><label className={labelClassName}>Password<input name="password" required className={`${inputClassName} mt-2`} placeholder="Enter your password" type="password" autoComplete="current-password" /></label><Link href="/forgot-password" className="block text-right text-xs font-semibold text-[#1664d8] hover:text-[#0d4fac]">Forgot password?</Link><button disabled={isSubmitting} type="submit" className={`${primaryButtonClassName} disabled:cursor-not-allowed disabled:opacity-60`}>{isSubmitting ? "Signing in..." : "Log in"}</button></form><SocialButtons onError={setMessage} /><p role="status" className="mt-3 min-h-5 text-center text-xs text-[#c0392b]">{message}</p><p className="mt-4 text-center text-sm text-[#60738c]">Don&apos;t have an account? <Link href="/create-account" className="font-semibold text-[#1664d8] hover:text-[#0d4fac]">Sign up</Link></p></AuthFrame>;
 }
@@ -121,12 +138,17 @@ export function ForgotPasswordScreen() {
     const email = String(new FormData(event.currentTarget).get("email") ?? "").trim();
     if (!email) return;
     setIsSubmitting(true);
-    const { error } = await createClient().auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/profile-edit`,
-    });
-    setIsSubmitting(false);
-    if (error) { setMessage(error.message); return; }
-    setSent(true);
+    try {
+      const { error } = await createClient().auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/profile-edit`,
+      });
+      if (error) { setMessage(error.message); return; }
+      setSent(true);
+    } catch (error) {
+      setMessage(getErrorMessage(error, "Unable to request a password reset. Check your connection and try again."));
+    } finally {
+      setIsSubmitting(false);
+    }
   }
   return <AuthFrame><Link href="/Login" className="mb-6 inline-flex items-center gap-2 text-xs font-semibold text-[#1664d8] hover:text-[#0d4fac]">← Back to log in</Link><div><h1 className="text-2xl font-semibold tracking-tight">Reset your password</h1><p className="mt-2 text-sm leading-6 text-[#60738c]">Enter the email address associated with your account and we&apos;ll send you a reset link.</p></div><form onSubmit={submit} className="mt-7"><label className={labelClassName}>Email address<input name="email" required type="email" className={`${inputClassName} mt-2`} placeholder="you@example.com" autoComplete="email" /></label><button disabled={isSubmitting} type="submit" className={`${primaryButtonClassName} mt-5 disabled:cursor-not-allowed disabled:opacity-60`}>{isSubmitting ? "Sending..." : sent ? "Reset link sent" : "Send reset link"}</button></form><p role="status" className="mt-4 rounded-lg border border-[#dbe4ef] bg-[#f5f8fc] px-3 py-3 text-xs leading-5 text-[#60738c]"><span className="mr-2 text-[#1664d8]" aria-hidden="true">ⓘ</span>{message || (sent ? "Check your inbox for the password reset link." : "If you don&apos;t receive the email within a few minutes, check your spam folder.")}</p></AuthFrame>;
 }

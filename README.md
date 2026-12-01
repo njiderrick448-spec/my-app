@@ -2,6 +2,17 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
+### Configure Supabase
+
+1. Copy `.env.example` to `.env.local`.
+2. Set `NEXT_PUBLIC_SUPABASE_URL` and either `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY` from your Supabase project's API settings. These are public client keys; never use a service-role or secret key in this app.
+3. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor to create the app tables and profile trigger.
+4. In Supabase Auth URL Configuration, set your site URL and allow the app's callback URL (for local development, `http://localhost:3000/auth/callback`). Add the deployed callback URL when deploying.
+
+Email/password auth must be enabled in the Supabase Auth providers. If email confirmation is on, new users need to confirm their email before they can log in.
+
+### Run the app
+
 First, run the development server:
 
 ```bash
