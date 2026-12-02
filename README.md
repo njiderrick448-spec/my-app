@@ -11,6 +11,14 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 Email/password auth must be enabled in the Supabase Auth providers. If email confirmation is on, new users need to confirm their email before they can log in.
 
+### Configure the AI assistant
+
+1. Add your OpenAI API key to `OPENAI_API_KEY` in `.env.local`.
+2. Keep it server-only: do not prefix it with `NEXT_PUBLIC_` and never commit the real key.
+3. Restart the development server after changing environment variables.
+
+The AI workspace returns a clear configuration error until this key is set.
+
 ### Run the app
 
 First, run the development server:
