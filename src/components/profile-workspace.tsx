@@ -1,11 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { AppShell } from "@/src/components/app-shell";
 import { getDashboardSummary, type DashboardSummary } from "@/src/lib/analytics";
-import { getCurrentUser, getProfile, saveProfile, type UserProfile } from "@/src/lib/supabase/data";
+import { getCurrentUser, getProfile, getProfileAvatarUrl, saveProfile, type UserProfile, uploadProfileAvatar } from "@/src/lib/supabase/data";
 import { createClient } from "@/src/lib/supabase/client";
 
 const preferenceDefaults = {
@@ -20,13 +21,16 @@ export function ProfileWorkspace({ initialEditing = false }: { initialEditing?: 
   const [email, setEmail] = useState("");
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [name, setName] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [editing, setEditing] = useState(initialEditing);
   const [preferences, setPreferences] = useState(preferenceDefaults);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const loadProfile = useCallback(async () => {
     try {
@@ -39,6 +43,7 @@ export function ProfileWorkspace({ initialEditing = false }: { initialEditing?: 
       setEmail(user?.email ?? nextProfile?.email ?? "");
       setName(nextProfile?.full_name ?? user?.user_metadata?.full_name ?? "");
       setSummary(nextSummary);
+      setAvatarUrl(await getProfileAvatarUrl(nextProfile?.avatar_url ?? null));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Your profile could not be loaded.");
     } finally {
@@ -84,7 +89,7 @@ export function ProfileWorkspace({ initialEditing = false }: { initialEditing?: 
       const { data, error: saveError } = await saveProfile(name.trim());
       if (saveError) throw saveError;
       if (!data) throw new Error("The updated profile was not returned.");
-      setProfile(data as UserProfile);
+      setProfile(data);
       setName(data.full_name ?? "");
       setNotice("Your profile has been updated.");
       setEditing(false);
@@ -92,6 +97,29 @@ export function ProfileWorkspace({ initialEditing = false }: { initialEditing?: 
       setError(saveError instanceof Error ? saveError.message : typeof saveError === "string" ? saveError : "Your profile could not be saved.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setUploadingAvatar(true);
+    setError("");
+    setNotice("");
+    try {
+      const { data, error: uploadError } = await uploadProfileAvatar(file, name.trim() || profile?.full_name || null);
+      if (uploadError) throw uploadError;
+      if (!data) throw new Error("The updated profile picture was not returned.");
+      const nextAvatarUrl = await getProfileAvatarUrl(data.avatar_url);
+      setProfile(data);
+      setAvatarUrl(nextAvatarUrl);
+      setNotice("Your profile picture has been updated.");
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "Your profile picture could not be uploaded.");
+    } finally {
+      setUploadingAvatar(false);
     }
   }
 
@@ -135,10 +163,46 @@ export function ProfileWorkspace({ initialEditing = false }: { initialEditing?: 
         <section className="rounded-2xl border border-[#dbe4ef] bg-white p-5 shadow-sm sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#edf1f6] pb-5">
             <div className="flex items-center gap-4">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-[#286be0] to-[#765ce0] text-xl font-semibold text-white shadow-[0_8px_20px_rgba(54,96,206,0.18)]" aria-label="Profile photo placeholder">
-                {(name || email || "Z").slice(0, 1).toUpperCase()}
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#286be0] to-[#765ce0] text-xl font-semibold text-white shadow-[0_8px_20px_rgba(54,96,206,0.18)]">
+                {avatarUrl ? (
+                  <Image
+                    src={avatarUrl}
+                    alt={`${name || "Your"} profile picture`}
+                    width={64}
+                    height={64}
+                    unoptimized
+                    className="h-full w-full object-cover"
+                    onError={() => {
+                      setAvatarUrl(null);
+                      setError("Your profile picture could not be displayed. Try uploading it again.");
+                    }}
+                  />
+                ) : (
+                  (name || email || "Z").slice(0, 1).toUpperCase()
+                )}
               </div>
-              <div><h2 className="text-lg font-semibold">{loading ? "Loading profile…" : name || "Your profile"}</h2><p className="mt-1 text-sm text-[#7b8da5]">{email || "No account email available"}</p><p className="mt-1 text-xs text-[#1664d8]">Your private workspace</p></div>
+              <div>
+                <h2 className="text-lg font-semibold">{loading ? "Loading profile…" : name || "Your profile"}</h2>
+                <p className="mt-1 text-sm text-[#7b8da5]">{email || "No account email available"}</p>
+                <p className="mt-1 text-xs text-[#1664d8]">Your private workspace</p>
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  aria-label="Choose a profile picture"
+                  onChange={(event) => void handleAvatarChange(event)}
+                />
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={uploadingAvatar || loading}
+                  className="mt-2 text-xs font-semibold text-[#1664d8] underline-offset-2 transition hover:underline disabled:opacity-60"
+                >
+                  {uploadingAvatar ? "Uploading photo…" : avatarUrl ? "Change profile picture" : "Upload profile picture"}
+                </button>
+                <p className="mt-1 text-[11px] text-[#7b8da5]">JPEG, PNG, or WebP; up to 5 MB.</p>
+              </div>
             </div>
             <button type="button" onClick={() => setEditing((current) => !current)} className="rounded-lg border border-[#dbe4ef] px-3 py-2 text-sm font-medium text-[#48627e] transition hover:border-[#9cb2cb] hover:bg-[#f8fbff]">{editing ? "Close editor" : "Edit profile"}</button>
           </div>
@@ -153,7 +217,6 @@ export function ProfileWorkspace({ initialEditing = false }: { initialEditing?: 
               </label>
               <p id="email-note" className="text-xs text-[#7b8da5]">Email is managed by your sign-in provider.</p>
               <button type="submit" disabled={saving || loading} className="rounded-lg bg-[#155fcf] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#0d4fac] disabled:opacity-60">{saving ? "Saving…" : "Save profile"}</button>
-              {profile?.avatar_url && <p className="text-xs text-[#7b8da5]">An avatar URL is saved on your profile. Photo uploads need an avatars bucket configured in Supabase Storage.</p>}
             </form>
           ) : (
             <div className="mt-6 grid gap-4 sm:grid-cols-2">

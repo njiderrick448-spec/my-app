@@ -34,6 +34,14 @@ export type UserGoal = {
   created_at: string;
 };
 
+const avatarBucket = "avatars";
+const maxAvatarSize = 5 * 1024 * 1024;
+const avatarExtensions: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
 export async function getCurrentUser() {
   const supabase = createClient();
   const { data, error } = await supabase.auth.getUser();
@@ -76,6 +84,64 @@ export async function saveProfile(fullName: string) {
     .single();
 
   return { data, error };
+}
+
+export async function uploadProfileAvatar(file: File, fullName: string | null) {
+  const extension = avatarExtensions[file.type];
+  if (!extension) {
+    return { data: null, error: new Error("Choose a JPEG, PNG, or WebP image.") };
+  }
+  if (file.size === 0) {
+    return { data: null, error: new Error("Choose an image that is not empty.") };
+  }
+  if (file.size > maxAvatarSize) {
+    return { data: null, error: new Error("Choose an image smaller than 5 MB.") };
+  }
+
+  const user = await getCurrentUser();
+  if (!user) return { data: null, error: new Error("Sign in to update your profile picture.") };
+
+  const supabase = createClient();
+  const avatarPath = `${user.id}/avatar.${extension}`;
+  const { error: uploadError } = await supabase.storage
+    .from(avatarBucket)
+    .upload(avatarPath, file, {
+      cacheControl: "3600",
+      contentType: file.type,
+      upsert: true,
+    });
+
+  if (uploadError) return { data: null, error: uploadError };
+
+  const { data, error } = await supabase
+    .from("profiles")
+    .upsert(
+      {
+        id: user.id,
+        full_name: fullName,
+        email: user.email,
+        avatar_url: avatarPath,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "id" },
+    )
+    .select("id, full_name, email, avatar_url")
+    .single();
+
+  return { data, error };
+}
+
+export async function getProfileAvatarUrl(avatarPath: string | null) {
+  if (!avatarPath) return null;
+  if (/^https?:\/\//i.test(avatarPath)) return avatarPath;
+
+  const { data, error } = await createClient()
+    .storage
+    .from(avatarBucket)
+    .createSignedUrl(avatarPath, 60 * 60);
+
+  if (error) throw error;
+  return data.signedUrl;
 }
 
 export async function getTasks() {
